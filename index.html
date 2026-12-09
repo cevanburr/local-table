@@ -1,0 +1,657 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Local Table: Maury County</title>
+<meta name="claude:search" content="A map and trip planner for buying groceries from local farms, farmers markets and butcher shops in Maury County, Tennessee. Browse producers on a county map, see what is typically in season, and turn a grocery list into a route that opens in Google Maps. Like a farm directory crossed with a shopping-trip planner.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link href="https://fonts.googleapis.com/css2?family=Work+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a friendly county farm guide, practical like a good road atlas.
+   IDEA: the fold-out county map the extension office would hand you, with a shopping list clipped to it.
+   PICTURE: the county map itself, pins for markets, farms and shops.
+   COLOUR and TYPE: pasture green field, tomato red accent, wheat support; Work Sans throughout.
+   LAYOUT: tabs (Map, Plan a run, Saved, About); map with list on the left and a detail panel. */
+:root{color-scheme:light dark;--bg:light-dark(#f7f6f1,#121713);--card:light-dark(#ffffff,#1b221d);--ink:light-dark(#1c231e,#e8ece6);--mute:light-dark(#5b665e,#9aa79e);--line:light-dark(#dfe3da,#2c362f);--green:#24513a;--green2:light-dark(#e3ede4,#1f3527);--red:#d4462b;--wheat:#e8b64c;--blue:#2f6db5;--land:light-dark(#eef1e6,#18201a);--water:light-dark(#9cc3e0,#2d5878)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Work Sans",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{line-height:1.1;margin:0;text-wrap:balance}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--wheat);outline-offset:2px}
+.btn{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--card);font-weight:600}
+.btn.pri{background:var(--green);color:#fff;border-color:var(--green)}
+.btn.red{background:var(--red);color:#fff;border-color:var(--red)}
+a{color:light-dark(var(--green),#8fd1a8)}
+.small{font-size:13px;color:var(--mute)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{background:var(--green);color:#fff;padding:14px max(3vw,16px);display:flex;flex-wrap:wrap;gap:10px 24px;align-items:center;justify-content:space-between}
+header h1{font-size:26px;font-weight:800;letter-spacing:-.01em}
+header h1 span{color:var(--wheat)}
+header p{margin:2px 0 0;font-size:14px;opacity:.85}
+nav{display:flex;gap:4px;flex-wrap:wrap}
+nav button{min-height:44px;padding:0 16px;border-radius:999px;border:0;background:transparent;color:#fff;font-weight:600;opacity:.8}
+nav button[aria-selected=true]{background:#fff;color:var(--green);opacity:1}
+.notice{background:var(--green2);padding:8px max(3vw,16px);font-size:13px}
+</style>
+<header>
+  <div><h1>Local Table <span>· Maury County</span></h1><p>Find local groceries, then plan a run that skips the big box.</p></div>
+  <nav role="tablist">
+    <button role="tab" data-tab="map" aria-selected="true">Map</button>
+    <button role="tab" data-tab="plan" aria-selected="false">Plan a run</button>
+    <button role="tab" data-tab="saved" aria-selected="false">Saved</button>
+    <button role="tab" data-tab="about" aria-selected="false">About</button>
+  </nav>
+</header>
+<div class="notice">Pilot version. Listings come from public sources (Pick Tennessee Products, LocalHarvest, local press) and show what's <b>typically</b> sold in each season, not live stock. Call before you drive.</div>
+
+<style>
+.view{display:none}.view.on{display:block}
+.mapwrap{display:grid;grid-template-columns:320px minmax(0,1fr) 380px;height:calc(100vh - 140px);min-height:560px}
+.side{border-right:1px solid var(--line);display:flex;flex-direction:column;background:var(--card);min-height:0;overflow:hidden}
+.mapwrap>*{min-height:0}
+.filters{padding:14px;border-bottom:1px solid var(--line);display:grid;gap:10px}
+.filters input[type=search]{min-height:44px;border:1px solid var(--line);border-radius:10px;padding:0 12px;background:var(--bg);font-size:16px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{min-height:36px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:var(--bg);font-size:14px;font-weight:500}
+.chip[aria-pressed=true]{background:var(--green);color:#fff;border-color:var(--green)}
+.tog{display:flex;align-items:center;gap:8px;font-size:14px}
+details>summary{list-style:none;cursor:pointer}details>summary::-webkit-details-marker{display:none}
+.fdrop summary{display:flex;align-items:center;gap:8px;min-height:40px;font-weight:600;font-size:14px}
+.fdrop summary::after,.legend summary::after{content:'▾';margin-left:auto;transition:transform .15s}
+.fdrop[open] summary::after,.legend[open] summary::after{transform:rotate(180deg)}
+.fcount{background:var(--green);color:#fff;border-radius:999px;font-size:12px;padding:1px 8px}.fcount:empty{display:none}
+.fbody{display:grid;gap:10px;padding-top:6px}
+#fclear{justify-self:start}
+.tog input{width:20px;height:20px;accent-color:var(--green)}
+.list{overflow:auto;flex:1}
+.item{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);background:none;padding:12px 14px}
+.item:hover,.item.sel{background:var(--green2)}
+.item b{display:block;font-size:15px}
+.item .small{display:block}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:1px}
+.mapbox{position:relative;background:var(--water);overflow:hidden;touch-action:none}
+.mapbox svg{position:absolute;inset:0;width:100%;height:100%;cursor:grab}
+.mapbox svg.drag{cursor:grabbing}
+#lmap{position:absolute;inset:0;z-index:1}.legend,.zoom{z-index:500}.leaflet-container{font:inherit;background:var(--land)}.leaflet-tooltip{font-weight:600}
+.zoom{position:absolute;right:12px;top:12px;display:grid;gap:6px}
+.zoom button{width:44px;height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);font-size:22px;font-weight:700}
+.legend{position:absolute;left:12px;bottom:12px;max-width:min(320px,calc(100% - 80px));background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-size:13px}.legend summary{display:flex;align-items:center;gap:10px;min-height:28px}.legend>div{margin-top:3px}
+.pin{cursor:pointer}
+.pin circle.main{stroke:#fff;stroke-width:2.5}
+.pin.sel circle.main{stroke:var(--ink);stroke-width:4}
+.pin.dim{opacity:.18}
+.detail{border-left:1px solid var(--line);background:var(--card);overflow:auto;padding:18px}
+.detail h2{font-size:24px;margin:4px 0 6px}
+.tag{display:inline-block;font-size:12px;font-weight:600;padding:3px 9px;border-radius:999px;background:var(--green2);margin:0 4px 4px 0}
+.tag.v{background:var(--green);color:#fff}
+.tag.sp{background:var(--wheat);color:#1c231e}
+.tag.warn{background:light-dark(#fde6d8,#4a2a1f)}
+.sec{margin-top:16px}
+.sec h3{font-size:14px;color:var(--mute);font-weight:600;margin-bottom:6px}
+.prod{display:flex;flex-wrap:wrap;gap:6px}
+.prod span{font-size:14px;padding:4px 10px;border-radius:8px;background:var(--bg);border:1px solid var(--line)}
+.prod span.in{background:light-dark(#dff0e2,#21402b);border-color:transparent;font-weight:600}
+.actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.actions a{display:inline-flex;align-items:center;text-decoration:none}
+.vend{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:8px}
+.vend button{border:0;background:none;padding:0;font-weight:700;color:inherit;text-decoration:underline;text-underline-offset:3px}
+@media(max-width:1100px){.mapwrap{grid-template-columns:280px minmax(0,1fr)}.detail{grid-column:1/-1;border-left:0;border-top:1px solid var(--line)}.mapwrap{height:auto}.mapbox{height:520px}.side{max-height:520px}}
+@media(max-width:700px){.mapwrap{grid-template-columns:1fr}.mapbox{order:-1;height:62vh}.side{max-height:420px}.legend{font-size:12px}}
+</style>
+<section class="view on" id="v-map">
+  <div class="mapwrap">
+    <aside class="side">
+      <div class="filters">
+        <input type="search" id="q" placeholder="Search: eggs, beef, honey, a farm…" aria-label="Search">
+        <details class="fdrop" id="fdrop"><summary><span>Filters</span><span class="fcount" id="fcount"></span></summary>
+          <div class="fbody">
+            <div class="chips" id="cats"></div>
+            <label class="tog"><input type="checkbox" id="fSeason"> Has something in season this month</label>
+            <label class="tog"><input type="checkbox" id="fOpen"> Open on <select id="fDay" style="min-height:32px;border-radius:8px;border:1px solid var(--line);background:var(--bg)"></select></label>
+            <button type="button" class="chip" id="fclear">Clear filters</button>
+          </div>
+        </details>
+      </div>
+      <div class="small" id="count" style="padding:8px 14px"></div>
+      <div class="list" id="list"></div>
+    </aside>
+    <div class="mapbox" id="mapbox">
+      <svg id="map" aria-label="Map of Maury County with local food locations"></svg>
+      <div id="lmap" hidden aria-label="Map of Maury County with local food locations"></div>
+      <div class="zoom"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button><button id="zreset" aria-label="Reset map" style="font-size:14px">⟲</button></div>
+      <details class="legend"><summary><b>Map key</b></summary>
+        <div><span class="dot" style="background:var(--red)"></span>Farmers market / pickup point</div>
+        <div><span class="dot" style="background:var(--green)"></span>Farm (store or on-farm sales)</div>
+        <div><span class="dot" style="background:var(--blue)"></span>Shop carrying local goods</div>
+        <div><span class="dot" style="background:var(--wheat);outline:2px solid #b8860b"></span>Sponsored (none yet)</div>
+        <div class="small" id="mapnote">Simplified map, drawn to scale. Zoom in to separate the downtown Columbia pins. Directions open in Google Maps.</div>
+      </details>
+    </div>
+    <article class="detail" id="detail"></article>
+  </div>
+</section>
+
+<style>
+.wrap{max-width:1240px;margin:0 auto;padding:clamp(20px,3vw,40px) max(4vw,16px)}
+.plan{display:grid;grid-template-columns:minmax(0,400px) minmax(0,1fr);gap:28px;align-items:start}
+.form{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;display:grid;gap:14px}
+.form label{display:grid;gap:4px;font-weight:600;font-size:14px}
+.form input,.form select,.form textarea{min-height:44px;border:1px solid var(--line);border-radius:10px;padding:8px 12px;background:var(--bg);font-size:16px;font-weight:400}
+.form textarea{min-height:170px;resize:vertical}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.res{display:grid;gap:14px}
+.sum{background:var(--green);color:#fff;border-radius:14px;padding:18px 20px;display:flex;flex-wrap:wrap;gap:12px 32px;align-items:end}
+.sum div b{display:block;font-size:clamp(26px,4vw,38px);line-height:1;font-weight:800}
+.sum div span{font-size:13px;opacity:.85}
+.stop{display:grid;grid-template-columns:56px minmax(0,1fr);gap:12px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
+.stop .t{font-weight:800;font-size:18px;white-space:nowrap}
+.stop .n{width:36px;height:36px;border-radius:50%;background:var(--red);color:#fff;display:grid;place-items:center;font-weight:800}
+.gap{background:light-dark(#fff6e5,#2b2516);border:1px solid light-dark(#f0d9a8,#4a3e22);border-radius:14px;padding:14px 16px}
+.empty{border:2px dashed var(--line);border-radius:14px;padding:28px;color:var(--mute)}
+@media(max-width:800px){.plan{grid-template-columns:1fr}}
+</style>
+<section class="view" id="v-plan">
+  <div class="wrap">
+    <h2 style="font-size:clamp(28px,4vw,40px);margin-bottom:6px">Turn your grocery list into a local run</h2>
+    <p class="small" style="font-size:15px;max-width:70ch;margin:0 0 20px">Type one item per line. The planner matches each item to places that typically sell it in that season and are open that day, picks the fewest stops, orders them, and estimates time and cost. Anything it can't find locally is listed so you can plan one quick store stop.</p>
+    <div class="plan">
+      <form class="form" id="pform">
+        <label>Grocery list<textarea id="plist">eggs
+ground beef
+bacon
+chicken
+honey
+sweet potatoes
+salad greens
+bread
+coffee
+olive oil</textarea></label>
+        <div class="row2">
+          <label>Shopping day<input type="date" id="pdate"></label>
+          <label>Leave at<input type="time" id="ptime" value="08:00"></label>
+        </div>
+        <div class="row2">
+          <label>Starting from<select id="pstart"></select></label>
+          <label>Max distance<select id="pdist"><option value="10">10 miles</option><option value="20" selected>20 miles</option><option value="30">30 miles</option><option value="45">45 miles</option></select></label>
+        </div>
+        <label>Your street address (optional, only used in the Google Maps link)<input id="paddr" placeholder="e.g. 123 Main St, Columbia, TN" autocomplete="street-address"></label>
+        <div class="row2">
+          <label>Time available<select id="phours"><option value="1.5">1.5 hours</option><option value="2">2 hours</option><option value="3" selected>3 hours</option><option value="4">4 hours</option><option value="6">Half day+</option></select></label>
+          <label>Budget ($)<input type="number" id="pbudget" value="150" min="0" step="10" inputmode="numeric"></label>
+        </div>
+        <label class="tog" style="font-weight:400"><input type="checkbox" id="pappt" checked> Include "call ahead / by appointment" farms</label>
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn pri" type="submit">Build my plan</button><button class="btn" type="button" id="psave">Save this list</button></div>
+        <div class="small" id="psavedmsg" aria-live="polite"></div>
+      </form>
+      <div class="res" id="pres"><div class="empty">Your plan will show up here: stops in order, what to buy at each, drive time, a ballpark cost, and a button to open the whole route in Google Maps.</div></div>
+    </div>
+  </div>
+</section>
+
+<section class="view" id="v-saved">
+  <div class="wrap">
+    <h2 style="font-size:clamp(28px,4vw,40px);margin-bottom:6px">Saved lists</h2>
+    <p class="small" style="font-size:15px;margin:0 0 20px">Most households buy the same things every week. Save a list once and reload it each week. Lists are saved in this browser only.</p>
+    <div id="savedlist" class="res"></div>
+  </div>
+</section>
+
+<style>
+.about{max-width:760px}
+.about h3{font-size:20px;margin:26px 0 8px}
+.about li{margin-bottom:6px}
+.contact{display:flex;flex-wrap:wrap;gap:10px 20px;align-items:center;justify-content:space-between;background:var(--green2);border-radius:12px;padding:14px 16px;margin:0 0 12px}
+.copybox{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;white-space:pre-wrap;font-size:14px}
+</style>
+<section class="view" id="v-about">
+  <div class="wrap about">
+    <h2 style="font-size:clamp(28px,4vw,40px)">Why this exists</h2>
+    <p>Most people would buy more from local farms if they knew where to go, when places are open, and how long a full grocery run would take. This tool answers those questions for Maury County first, starting with groceries.</p>
+    <p>It isn't anti-store. Some things (coffee, olive oil, paper towels) aren't produced here, and the planner says so plainly so you can pick them up in one quick stop.</p>
+    <h3>How listings work</h3>
+    <ul>
+      <li><b>Typical, not live.</b> Each listing shows what the producer usually sells and when it's usually in season in Middle Tennessee. Highlighted items are typically available this month.</li>
+      <li><b>Verified vs. producer-stated.</b> Dark green tags are third-party certifications (for example Certified Naturally Grown). Light tags are what the producer says about their practices.</li>
+      <li><b>No storefront? Still listed.</b> Vendors who only sell at markets show up under each market they attend, and in search.</li>
+      <li><b>Sponsored listings</b> (none yet) will always be labeled and use a gold pin. No other ads.</li>
+      <li>Every listing links its source and shows the location's accuracy. Pins marked "approximate" are placed by area only.</li>
+    </ul>
+    <h3>Add or fix a listing</h3>
+    <p>Copy the form, fill it in, and email it to Evan.</p>
+    <div class="contact"><div><b>Evan</b><div>Email: <a href="mailto:charleseber@gmail.com?subject=Local%20Table%20listing">charleseber@gmail.com</a></div></div><button class="btn" id="copyEmail">Copy email address</button></div>
+    <div class="copybox" id="tmpl">Business name:
+Town / address (or "markets only"):
+What you sell (and which months):
+Where you sell (farm store, markets, pre-order, delivery):
+Days and hours:
+Phone / website:
+Price range ($ / $$ / $$$):
+Practices (and any certifications):
+Short story (1–2 sentences):</div>
+    <p><button class="btn" id="copyTmpl">Copy form</button> <span class="small" id="copied" aria-live="polite"></span></p>
+    <h3>Sources</h3>
+    <p class="small">Pick Tennessee Products (TN Dept. of Agriculture), LocalHarvest, PickYourOwn.org, Maury County Source, Livability Maury County, Williamson Source, MarketSpread. Gathered December 2026. Hours change, so call ahead.</p>
+  </div>
+</section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js"></script>
+<script>
+{
+/* ---------- catalog: item → category, typical Middle TN months, ballpark local price (estimate) ---------- */
+const CAT={produce:'Produce',meat:'Meat & poultry',eggs:'Eggs & dairy',pantry:'Honey, bread & pantry'};
+const ALL=[1,2,3,4,5,6,7,8,9,10,11,12];
+const C={
+ tomatoes:{n:'Tomatoes',c:'produce',m:[6,7,8,9,10],p:4,a:['tomato']},
+ greens:{n:'Salad greens & lettuce',c:'produce',m:[3,4,5,6,9,10,11],p:5,a:['lettuce','salad','greens','spinach','arugula']},
+ carrots:{n:'Carrots',c:'produce',m:[4,5,6,7,9,10,11],p:4,a:['carrot']},
+ cucumbers:{n:'Cucumbers',c:'produce',m:[6,7,8,9],p:3,a:['cucumber']},
+ squash:{n:'Summer squash & zucchini',c:'produce',m:[6,7,8,9],p:3,a:['zucchini','squash']},
+ corn:{n:'Sweet corn',c:'produce',m:[7,8],p:6,a:['corn']},
+ beans:{n:'Green beans',c:'produce',m:[6,7,8,9],p:4,a:['green bean','beans']},
+ okra:{n:'Okra',c:'produce',m:[7,8,9],p:4,a:['okra']},
+ peppers:{n:'Peppers',c:'produce',m:[7,8,9,10],p:4,a:['pepper','jalapeno']},
+ potatoes:{n:'Potatoes',c:'produce',m:[6,7,8,9,10],p:4,a:['potato']},
+ sweetpot:{n:'Sweet potatoes',c:'produce',m:[9,10,11,12,1],p:4,a:['sweet potato','yam']},
+ onions:{n:'Onions',c:'produce',m:[6,7,8,9],p:3,a:['onion']},
+ cabbage:{n:'Cabbage',c:'produce',m:[5,6,10,11],p:3,a:['cabbage']},
+ beets:{n:'Beets',c:'produce',m:[5,6,7,10,11],p:4,a:['beet']},
+ radishes:{n:'Radishes',c:'produce',m:[4,5,10],p:3,a:['radish']},
+ peas:{n:'Peas',c:'produce',m:[5,6],p:5,a:['pea']},
+ strawberries:{n:'Strawberries',c:'produce',m:[5],p:6,a:['strawberry']},
+ blueberries:{n:'Blueberries',c:'produce',m:[6,7],p:6,a:['blueberry']},
+ blackberries:{n:'Blackberries',c:'produce',m:[6,7],p:6,a:['blackberry','berries']},
+ peaches:{n:'Peaches',c:'produce',m:[6,7,8],p:5,a:['peach']},
+ melons:{n:'Watermelon & cantaloupe',c:'produce',m:[7,8],p:6,a:['watermelon','cantaloupe','melon']},
+ pumpkins:{n:'Pumpkins & winter squash',c:'produce',m:[9,10,11],p:6,a:['pumpkin','winter squash','butternut']},
+ beef:{n:'Beef (steaks, roasts)',c:'meat',m:ALL,p:16,a:['beef','steak','roast','brisket']},
+ groundbeef:{n:'Ground beef',c:'meat',m:ALL,p:9,a:['ground beef','hamburger','burger']},
+ bulkbeef:{n:'Bulk / freezer beef',c:'meat',m:ALL,p:0,a:['freezer beef','half beef','quarter beef','bulk beef']},
+ pork:{n:'Pork (chops, roasts)',c:'meat',m:ALL,p:10,a:['pork','chops','pork chop','ham']},
+ bacon:{n:'Bacon & sausage',c:'meat',m:ALL,p:11,a:['bacon','sausage']},
+ chicken:{n:'Chicken',c:'meat',m:ALL,p:6,a:['chicken','whole chicken','chicken breast','thighs']},
+ turkey:{n:'Turkey',c:'meat',m:ALL,p:6,a:['turkey']},
+ lamb:{n:'Lamb',c:'meat',m:ALL,p:14,a:['lamb']},
+ duck:{n:'Duck',c:'meat',m:ALL,p:12,a:['duck']},
+ seafood:{n:'Seafood (sourced)',c:'meat',m:ALL,p:15,a:['fish','salmon','shrimp','trout','seafood']},
+ eggs:{n:'Eggs',c:'eggs',m:ALL,p:6,a:['egg','eggs','dozen eggs']},
+ dairy:{n:'Milk, cheese & dairy',c:'eggs',m:ALL,p:7,a:['milk','cheese','butter','yogurt','dairy']},
+ honey:{n:'Honey',c:'pantry',m:ALL,p:12,a:['honey']},
+ jams:{n:'Jams, sauces & preserves',c:'pantry',m:ALL,p:8,a:['jam','jelly','preserves','salsa','sauce','bbq sauce']},
+ bread:{n:'Bread & baked goods',c:'pantry',m:ALL,p:8,a:['bread','sourdough','baked','pastry','cookies','loaf']},
+ syrup:{n:'Elderberry syrup',c:'pantry',m:ALL,p:20,a:['elderberry']}
+};
+const PRODUCE_SUMMER=['tomatoes','cucumbers','squash','corn','beans','okra','peppers','potatoes','onions'];
+
+/* ---------- places ---------- */
+// h: hours [{d:[weekday 0=Sun], o,c 'HH:MM', m:[months], nth:n-th weekday of month}]; call:true = call ahead / by appointment
+const P=[
+{id:'cfm',n:'Columbia Farmers Fresh Market',t:'market',town:'Columbia',addr:'102 Riverside Dr, Columbia, TN 38401',ll:[35.61878,-87.03031],ph:'(931) 560-1500',
+ story:'The county\'s main producer market, at the Riverwalk Park pavilion two blocks from the square. Vendors bring produce, locally raised meat, eggs, honey, jams, baked goods and flowers.',
+ items:['eggs','honey','jams','bread'],price:'$–$$',buy:['Farmers market'],
+ h:[{d:[2,4,6],o:'07:00',c:'12:00',m:[5,6,7,8,9,10]},{d:[6],o:'10:00',c:'12:00',m:[11,12,1,2,3,4]}],
+ note:'Sources disagree on hours (Sat 8–noon vs. Tue/Thu/Sat 7–noon in season). Winter hours are from a vendor listing.',
+ src:['https://picktnproducts.org/picktn-producers/picktn-listing.904.html','https://www.tnvacation.com/local/columbia-columbia-farmers-market','https://maurycountysource.com/farmers-markets-in-and-around-maury-county-in-2025/']},
+{id:'hgm',n:'Hidden Gem Farmers Market',t:'market',town:'Spring Hill',addr:'863 Old Military Rd, Spring Hill, TN 37174',ll:[35.75705,-86.92947],ph:'(615) 440-6516',
+ story:'A farm-hosted Saturday market behind the big red barn, usually 20–30 vendors with produce, fruit, meat, eggs, honey, flowers and baked goods.',
+ items:['eggs','honey','bread','jams','beef','pork','chicken','tomatoes','greens','cucumbers','squash','peppers','blackberries','blueberries','strawberries','sweetpot','pumpkins'],price:'$$',buy:['Farmers market'],
+ h:[{d:[6],o:'11:00',c:'14:00',m:[4,5,6,7,8,9,10,11,12]}],note:'Season end has varied by year (October to late December). Check their Facebook group.',
+ src:['https://www.picktnproducts.org/picktn-producers/picktn-listing.24821.html','https://marketspread.com/market/19346/hidden-gem-farmers-market']},
+{id:'mpm',n:'Mt. Pleasant Farmers Market',t:'market',town:'Mt. Pleasant',addr:'1 Public Square, Mt. Pleasant, TN 38474',ll:[35.53418,-87.20745],
+ story:'An evening market on the downtown square, held one Thursday a month in summer and fall.',
+ items:['tomatoes','squash','beans','corn','peppers','eggs','honey','bread','jams'],price:'$–$$',buy:['Farmers market'],
+ h:[{d:[4],o:'17:00',c:'20:00',m:[7,8,9,10],nth:3}],note:'Schedule is from an older guide. Confirm before going.',
+ src:['https://issuu.com/thenewresidentsguide/docs/6thedition/s/17154146']},
+{id:'shm',n:'Spring Hill Farmers Market',t:'market',town:'Spring Hill',addr:'Harvey Park, 4001 Miles Johnson Pkwy, Spring Hill, TN 37174',ll:[35.76121,-86.92484],approx:true,
+ story:'A weekday afternoon community market. In past years it donated 10% of vendor sales to local charities.',
+ items:['tomatoes','squash','cucumbers','beans','corn','eggs','honey','bread','jams'],price:'$–$$',buy:['Farmers market'],
+ h:[{d:[4],o:'15:00',c:'19:00',m:[5,6,7,8,9]}],note:'Its location has moved between Harvey Park, Evans Park and the TN Children\'s Home. Not yet confirmed for 2026.',
+ src:['https://williamsonsource.com/williamson-county-farmers-markets-thompsons-station-spring-hill','https://williamsonsource.com/8-local-farmers-markets-to-visit-2021/']},
+{id:'htm',n:'Hilltop Farmers Market',t:'market',town:'Spring Hill',addr:'3901 Kedron Rd, Spring Hill, TN 37174',ll:[35.71076,-86.91095],
+ story:'A newer, growing Spring Hill market with local food and craft vendors.',items:['eggs','bread','honey','jams'],price:'$$',buy:['Farmers market'],call:true,
+ note:'Days and hours not yet found. Call or check MarketSpread.',src:['https://marketspread.com/market/23015/hilltop-farmers-market']},
+
+{id:'fsm',n:'Farmstead Community Market',t:'shop',town:'Columbia',addr:'803 S Main St, Columbia, TN 38401',ll:[35.61448,-87.03385],
+ story:'A downtown market that sources directly from Tennessee farmers and makers: produce, dairy, pasture-raised meats, farm eggs, bread, honey, jams and gardening supplies, with a wine tasting room upstairs.',
+ items:['greens','sweetpot','dairy','beef','pork','chicken','eggs','bread','honey','jams'],price:'$$–$$$',buy:['Retail shop'],call:true,
+ note:'Store hours not confirmed. Call first.',src:['https://www.joinlolo.com/merchants/farmstead-community-market-columbia-tn-38401','https://livability.com/tn/columbia/food-scenes/farm-to-table-style-businesses-are-springing-up-across-maury-county-tennessee/']},
+{id:'tgm',n:'Tallgrass Meat Co.',t:'shop',town:'Columbia',addr:'510 N Garden St, Suite G, Columbia, TN 38401',ll:[35.61888,-87.03491],ph:'(931) 505-8202',
+ story:'A retail butcher shop that buys from local farms. It also stocks local produce, eggs, honey and condiments when available.',
+ items:['beef','groundbeef','pork','bacon','chicken','eggs','honey','jams'],price:'$$–$$$',buy:['Retail butcher'],call:true,
+ note:'Hours not confirmed. Call first.',src:['https://www.picktnproducts.org/picktn-producers/picktn-listing.15524.html']},
+{id:'ridge',n:'The Ridge Butcher Shop & Fresh Market',t:'shop',town:'Columbia',addr:'1109 S Main St, Columbia, TN 38401',ll:[35.60982,-87.03445],
+ story:'Southern Ridge Farm\'s in-town butcher shop. It sells regeneratively raised beef, pork and chicken plus seafood and curated Tennessee pantry items.',
+ items:['beef','groundbeef','pork','bacon','chicken','seafood','eggs','jams','bread'],price:'$$–$$$',buy:['Retail butcher'],call:true,
+ practices:[['Regenerative (producer says)',0],['No hormones or antibiotics (producer says)',0]],
+ note:'Hours not confirmed. Call first.',src:['https://business.mauryalliance.com/list/member/the-ridge-butcher-shop-fresh-market-14437','https://startpage.mapquest.com/us/tennessee/the-ridge-778252401']},
+
+{id:'srf',n:'Southern Ridge Farm',t:'farm',town:'Columbia',addr:'2402 Gene Fitzgerald Rd, Columbia, TN 38401',ll:[35.72057,-87.05979],ph:'(615) 636-7137',
+ story:'A family livestock farm farming since 2004, between Spring Hill and Columbia. It has an on-farm butcher shop, smokehouse and farm store, plus a meat-share program where you pick your own cuts.',
+ items:['beef','groundbeef','bulkbeef','pork','bacon','lamb','turkey'],price:'$$',buy:['Farm store','Meat share (CSA)','Farmers market','Order online'],sells:['cfm'],
+ practices:[['Grass-fed (producer says)',0],['Regenerative (producer says)',0]],
+ h:[{d:[1,2,3,4,5,6],o:'09:00',c:'17:00'}],note:'Listed hours are for meat-share pickup at the farm. Call to confirm farm store hours.',
+ src:['https://www.picktnproducts.org/picktn-producers/picktn-listing.19230.html','https://www.localharvest.org/southern-ridge-farm-M66773/csa']},
+{id:'bend',n:'Benderman Farm',t:'farm',town:'Columbia',addr:'US Hwy 31, about 6 miles south of Columbia, TN',ll:[35.548,-87.047],approx:true,
+ story:'A Tennessee Century Farm, established 1911, run by a Marine veteran and his family. Pasture-raised meats, eggs, seasonal produce and flowers.',
+ items:['beef','pork','chicken','lamb','eggs','blackberries','melons','beans','beets','carrots','corn','cucumbers','okra','pumpkins','radishes','squash','tomatoes'],price:'$$',buy:['Farm store','Order online','Delivery (Murfreesboro)'],
+ practices:[['Pasture-raised (producer says)',0],['Non-GMO feed (producer says)',0],['Homegrown by Heroes (veteran farmer)',1]],
+ h:[{d:[6],o:'09:00',c:'12:00'}],note:'Farm store is open other times if you call ahead. Pin is approximate (on US-31).',
+ src:['https://picktnproducts.org/picktn-producers/picktn-listing.19552.html','https://marketspread.com/vendor/28642/benderman-farm']},
+{id:'ltf',n:'Liberty Trace Farm',t:'farm',town:'Hampshire',addr:'4447 Dry Fork Rd, Hampshire, TN 38461',ll:[35.59883,-87.31499],ph:'(850) 240-9946 (text)',
+ story:'Pasture-based meat and eggs in the hills of Hampshire, sold by the cut. Also stocked at 1824 General Store (Mt. Pleasant) and Columbia Health Food Store.',
+ items:['beef','groundbeef','pork','bacon','chicken','turkey','eggs'],price:'$$',buy:['On-farm by appointment','Farmers market','Retail stores'],sells:['cfm'],
+ practices:[['Grass-fed & grass-finished beef (producer says)',0],['No antibiotics or hormones (producer says)',0],['Soy-free, non-GMO feed (producer says)',0],['USDA-inspected',1]],
+ call:true,note:'Weekdays by appointment. Text first. At Columbia market May–Oct.',
+ src:['https://www.localharvest.org/liberty-trace-farm-M76712','https://www.picktnproducts.org/picktn-producers/picktn-listing.11175.html']},
+{id:'kind',n:'Kindred Farm',t:'farm',town:'Santa Fe',addr:'4531 Snow Creek Rd, Santa Fe, TN 38482',ll:[35.70955,-87.15316],ph:'(615) 326-9354',web:'https://thekindredfarm.squarespace.com',
+ story:'A 17-acre regenerative farm run by an author and a chef. Produce, flowers, honey and chickens, with a Saturday-morning farm store in season and farm dinners.',
+ items:['greens','tomatoes','carrots','squash','peppers','eggs','honey','chicken'],price:'$$–$$$',buy:['Farm store (Saturdays)'],
+ practices:[['Regenerative / organic practices (producer says)',0]],
+ h:[{d:[6],o:'09:00',c:'12:00',m:[4,5,6,7,8,9,10]}],note:'Join their email list to reserve items before store days.',
+ src:['https://www.picktnproducts.org/picktn-producers/picktn-listing.15529.html','https://www.localharvest.org/kindred-farm-M72703']},
+{id:'moss',n:'Moss Farms',t:'farm',town:'Culleoka',addr:'2998 Martin Hollow Rd, Culleoka, TN 38451',ll:[35.44110,-86.98483],ph:'(615) 957-3001',web:'https://www.mossfarmstn.com/',
+ story:'Barry Moss has raised cattle for over 35 years. Pasture-raised beef, dry-aged 14–21 days.',
+ items:['beef','groundbeef','bulkbeef'],price:'$$',buy:['On-farm sales'],practices:[['Pasture-raised (producer says)',0]],
+ h:[{d:[1,2,3,4,5],o:'08:00',c:'17:00'},{d:[6],o:'09:00',c:'19:00'},{d:[0],o:'13:00',c:'16:00'}],
+ src:['https://www.picktnproducts.org/picktn-producers/picktn-listing.27642.html']},
+{id:'church',n:'The Beef Barn at Church Farm',t:'farm',town:'Mt. Pleasant',addr:'4077 Rippey Lake Rd, Mt. Pleasant, TN 38474',ll:[35.59463,-87.22595],
+ story:'An on-farm beef shop in the Mt. Pleasant countryside.',items:['beef','groundbeef','bulkbeef'],price:'$$',buy:['On-farm sales'],
+ h:[{d:[1,2],o:'09:00',c:'17:00'}],note:'Only Mon–Tue hours were listed. Other days may be open, so call.',
+ src:['https://picktnproducts.org/picktn-producers/picktn-listing.19481.html']},
+{id:'wyatt',n:'Wyatt Farms',t:'farm',town:'Santa Fe',addr:'Santa Fe, TN (northwestern Maury County)',ll:[35.73,-87.15],approx:true,
+ story:'Run by Levi Wyatt, a Navy veteran and the third generation on the family farm, who came home in 2012 to raise grass-fed, grass-finished beef.',
+ items:['beef','groundbeef','bulkbeef'],price:'$$',buy:['On-farm sales'],practices:[['Grass-fed & grass-finished (producer says)',0]],
+ h:[{d:[1,2,3,4,5],o:'15:30',c:'20:30'},{d:[6],o:'07:00',c:'20:30'},{d:[0],o:'12:00',c:'20:30'}],note:'Exact address not public. Pin shows the area only.',
+ src:['https://picktnproducts.org/picktn-producers/picktn-listing.19232.html']},
+{id:'wrather',n:'Wrather Farms',t:'farm',town:'Columbia',addr:'2483 Sowell Mill Pike, Columbia, TN 38401',ll:[35.59320,-86.91992],ph:'(931) 628-7710',web:'http://www.wratherfarms.com',
+ story:'An NPIP-certified poultry farm raising heritage breeds (Rhode Island Reds, Bielefelders, Ameraucanas). Fresh eating eggs and hatching eggs.',
+ items:['eggs'],price:'$',buy:['On-farm sales'],practices:[['NPIP-certified flock',1]],call:true,
+ src:['https://picktnproducts.org/picktn-producers/picktn-listing.26223.html']},
+{id:'hoff',n:'Hoff the Grid Meat Co.',t:'farm',town:'Columbia',addr:'Columbia, TN (pickup by arrangement)',ll:[35.64,-87.0],approx:true,
+ story:'A family farm (Adam and Emilee Hoff) with pasture-raised poultry and forest-raised pork. Chicken, turkey, duck, pork and eggs.',
+ items:['chicken','turkey','duck','pork','bacon','eggs'],price:'$$',buy:['Farm pickup','Delivery & shipping'],
+ practices:[['Pasture-raised poultry (producer says)',0],['Forest-raised pork (producer says)',0]],
+ h:[{d:[5],o:'15:00',c:'18:00'},{d:[6],o:'14:00',c:'17:00'}],note:'Pin shows the area only. Arrange pickup ahead.',
+ src:['https://www.localharvest.org/columbia-tn/hoff-the-grid-meat-co--M86404']},
+{id:'hmill',n:'Hardison Mill',t:'farm',town:'Columbia',addr:'4795 Hardison Mill Rd, Columbia, TN 38401',ll:[35.61074,-86.82870],
+ story:'Local honey sold at the farm.',items:['honey'],price:'$',buy:['On-farm sales'],call:true,src:['https://picktnproducts.org/picktn-producers/picktn-listing.3009.html']},
+{id:'tnbee',n:'TN Bee Farm',t:'farm',town:'Williamsport',addr:'Williamsport (Sawdust area), TN',ll:[35.70,-87.22],approx:true,
+ story:'Award-winning clover honey from hives surrounded by white, red and crimson clover. Also beeswax.',items:['honey'],price:'$',buy:['On-farm sales','Retail','Online'],call:true,
+ note:'Pin shows the area only. Contact them first.',src:['https://www.picktnproducts.org/picktn-producers/picktn-listing.19113.html']},
+{id:'highland',n:'Highland Berries & Produce',t:'farm',town:'Hampshire',addr:'4411 Hampshire Pike, Hampshire, TN 38461',ll:[35.58518,-87.31511],
+ story:'Blueberries, u-pick or already picked, grown with natural practices.',items:['blueberries'],price:'$',buy:['U-pick','Farm stand'],
+ practices:[['Natural growing practices (producer says)',0]],h:[{d:[2,4,6],o:'10:00',c:'16:00',m:[6,7]}],note:'Days and hours are from a u-pick directory and may refer to this farm. Confirm in season.',
+ src:['https://pickyourown.org:443/blueberry-orchards/TNcolumbia-blueberries.php']},
+{id:'wagner',n:'Wagner Berry Farm',t:'farm',town:'Spring Hill',addr:'4923 Ollie Chunn Rd, Spring Hill, TN 37174',ll:[35.69030,-86.85716],ph:'(931) 486-0337',
+ story:'Pick-your-own strawberries starting mid-May, then blueberries, raspberries and blackberries. The farm market also sells jams and honey.',
+ items:['strawberries','blueberries','blackberries','pumpkins','honey','jams'],price:'$',buy:['U-pick','Farm market'],
+ h:[{d:[1,2,3,4,5,6],o:'08:00',c:'17:00',m:[5,6,7,10]}],note:'Hours are an estimate. Call before you go to make sure the field is open.',
+ src:['https://pickyourown.org/strawberry-farms/TNcolumbia-strawberries.php','https://mail.pickyourown.org/blackberry-orchards/TNcolumbia-blackberries.php']},
+{id:'pigleaf',n:'Pig & Leaf Farm',t:'farm',town:'Summertown (Lawrence Co., nearby)',addr:'Summertown, TN 38483',ll:[35.433,-87.31],approx:true,
+ story:'A family farm serving Maury and Lewis counties. Heritage-breed pork, salad vegetables, carrots and cut flowers, grown without synthetic fertilizers or pesticides. Pre-order online Monday night through Thursday for Saturday farm pickup.',
+ items:['pork','bacon','greens','carrots','radishes','beets','tomatoes','peppers','syrup'],price:'$$',buy:['Pre-order & farm pickup','CSA','Farmers market'],sells:['cfm'],
+ practices:[['Certified Naturally Grown',1],['No synthetic fertilizers or pesticides (producer says)',0]],
+ h:[{d:[6],o:'08:30',c:'11:00'}],note:'Saturday pickup at the farm is for pre-orders only.',
+ src:['https://www.picktnproducts.org/picktn-producers/picktn-listing.19234.html','https://www.localharvest.org/pig-leaf-farm-M77949']},
+/* vendors with no storefront — they appear at markets */
+{id:'pantall',n:'Pantall Farm',t:'vendor',town:'Columbia',
+ story:'A Columbia family farm that sells a wide range of seasonal produce at the Columbia market.',
+ items:['blueberries','melons','peaches','beans','beets','cabbage','corn','cucumbers','greens','okra','onions','peas','peppers','potatoes','squash','sweetpot','tomatoes'],price:'$',buy:['Farmers market only'],sells:['cfm'],
+ src:['https://www.picktnproducts.org/picktn-producers/picktn-listing.337.html']}
+];
+P.forEach(p=>{p.sponsored=!!p.sponsored;p.practices=p.practices||[]});
+const byId=Object.fromEntries(P.map(p=>[p.id,p]));
+// markets inherit items from attending vendors
+P.filter(p=>p.t==='market').forEach(m=>{const s=new Set(m.items);P.filter(v=>(v.sells||[]).includes(m.id)).forEach(v=>v.items.forEach(i=>s.add(i)));m.items=[...s]});
+
+const TOWNS={Columbia:[35.6151,-87.0353],'Spring Hill':[35.7512,-86.9300],'Mt. Pleasant':[35.5342,-87.2069],Culleoka:[35.4709,-86.9853],'Santa Fe':[35.7362,-87.1428],Hampshire:[35.6034,-87.2958],Williamsport:[35.7003,-87.2045],"Thompson's Station":[35.8012,-86.9114]};
+const DAYS=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const now=new Date(),curM=now.getMonth()+1;
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const $=s=>document.querySelector(s);
+const color=t=>t==='market'?'var(--red)':t==='shop'?'var(--blue)':'var(--green)';
+const typeName={market:'Farmers market',shop:'Local shop',farm:'Farm',vendor:'Market vendor (no storefront)'};
+const inSeason=(k,m)=>C[k]&&C[k].m.includes(m);
+const gmaps=q=>'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(q);
+const t2m=s=>{const[a,b]=s.split(':').map(Number);return a*60+b};
+const fmtT=m=>{m=Math.round(m);let h=Math.floor(m/60)%24,mm=m%60,ap=h>=12?'pm':'am';h=h%12||12;return h+(mm?':'+String(mm).padStart(2,'0'):'')+ap};
+function nthOk(date,nth){return !nth||Math.ceil(date.getDate()/7)===nth}
+function windowsOn(p,date){const d=date.getDay(),m=date.getMonth()+1;return (p.h||[]).filter(w=>w.d.includes(d)&&(!w.m||w.m.includes(m))&&nthOk(date,w.nth))}
+function hoursText(p){
+  if(!p.h||!p.h.length)return p.call?'Call ahead / by appointment':'Hours not listed';
+  return p.h.map(w=>{const ds=w.d.length===7?'Daily':w.d.map(x=>DAYS[x].slice(0,3)).join(', ');const nth=w.nth?` (${['','1st','2nd','3rd','4th'][w.nth]} of month)`:'';const ms=w.m?' · '+(w.m.length>=6&&w.m[0]>w.m[w.m.length-1]?MON[w.m[0]-1]+'–'+MON[w.m[w.m.length-1]-1]:MON[w.m[0]-1]+'–'+MON[w.m[w.m.length-1]-1]):'';return `${ds}${nth} ${fmtT(t2m(w.o))}–${fmtT(t2m(w.c))}${ms}`}).join('<br>')+(p.call?'<br>Call ahead':'')}
+function miles(a,b){const R=3958.8,toR=x=>x*Math.PI/180,dLa=toR(b[0]-a[0]),dLo=toR(b[1]-a[1]);const h=Math.sin(dLa/2)**2+Math.cos(toR(a[0]))*Math.cos(toR(b[0]))*Math.sin(dLo/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
+const driveMin=mi=>mi*1.35/42*60; // road factor and avg rural speed: rough estimate
+
+/* ---------- tabs ---------- */
+function show(tab){document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-selected',b.dataset.tab===tab));document.querySelectorAll('.view').forEach(v=>v.classList.toggle('on',v.id==='v-'+tab));if(tab==='saved')renderSaved();if(tab==='map'){if(LM)setTimeout(()=>LM.invalidateSize(),50);else drawMap()}}
+document.querySelectorAll('nav button').forEach(b=>b.addEventListener('click',()=>{show(b.dataset.tab);if(location.hash!=='#'+b.dataset.tab)history.replaceState(null,'','#'+b.dataset.tab)}));
+
+/* ---------- filters + list ---------- */
+const state={cat:null,q:'',season:false,open:false,day:now.getDay(),sel:null};
+$('#cats').innerHTML=Object.entries(CAT).map(([k,v])=>`<button class="chip" data-c="${k}" aria-pressed="false">${v}</button>`).join('');
+$('#fDay').innerHTML=DAYS.map((d,i)=>`<option value="${i}" ${i===now.getDay()?'selected':''}>${d}</option>`).join('');
+$('#cats').addEventListener('click',e=>{const b=e.target.closest('.chip[data-c]');if(!b)return;state.cat=state.cat===b.dataset.c?null:b.dataset.c;document.querySelectorAll('#cats .chip').forEach(x=>x.setAttribute('aria-pressed',x.dataset.c===state.cat));refresh()});
+$('#q').addEventListener('input',e=>{state.q=e.target.value.trim().toLowerCase();refresh()});
+$('#fSeason').addEventListener('change',e=>{state.season=e.target.checked;refresh()});
+$('#fOpen').addEventListener('change',e=>{state.open=e.target.checked;refresh()});
+$('#fDay').addEventListener('change',e=>{state.day=+e.target.value;refresh()});
+$('#fclear').addEventListener('click',()=>{state.cat=null;state.season=false;state.open=false;$('#fSeason').checked=false;$('#fOpen').checked=false;document.querySelectorAll('#cats .chip').forEach(x=>x.setAttribute('aria-pressed','false'));refresh()});
+function matchQ(p,q){if(!q)return true;if((p.n+' '+p.town+' '+p.story).toLowerCase().includes(q))return true;return p.items.some(k=>C[k].n.toLowerCase().includes(q)||C[k].a.some(a=>a.includes(q)||q.includes(a)))}
+function dayDate(d){const x=new Date(now);x.setDate(x.getDate()+((d-x.getDay()+7)%7));return x}
+function passes(p){
+  if(state.cat&&!p.items.some(k=>C[k].c===state.cat))return false;
+  if(!matchQ(p,state.q))return false;
+  if(state.season&&!p.items.some(k=>inSeason(k,curM)))return false;
+  if(state.open){if(p.t==='vendor')return p.sells.some(id=>windowsOn(byId[id],dayDate(state.day)).length);if(!windowsOn(p,dayDate(state.day)).length&&!p.call)return false}
+  return true}
+function refresh(){
+  const n=(state.cat?1:0)+(state.season?1:0)+(state.open?1:0);$('#fcount').textContent=n?n+' on':'';
+  const vis=P.filter(passes);
+  $('#count').textContent=`${vis.length} of ${P.length} places`;
+  const sorted=[...vis].sort((a,b)=>(b.sponsored-a.sponsored)||({market:0,farm:1,shop:2,vendor:3}[a.t]-{market:0,farm:1,shop:2,vendor:3}[b.t])||a.n.localeCompare(b.n));
+  $('#list').innerHTML=sorted.map(p=>{const now_=p.items.filter(k=>inSeason(k,curM)).slice(0,4).map(k=>C[k].n.split(' (')[0]).join(', ');
+    return `<button class="item ${state.sel===p.id?'sel':''}" data-id="${p.id}"><b><span class="dot" style="background:${color(p.t)}"></span>${esc(p.n)}${p.sponsored?' <span class="tag sp">Sponsored</span>':''}</b><span class="small">${esc(typeName[p.t])} · ${esc(p.town)} · ${esc(p.price||'')}</span><span class="small">Now: ${esc(now_||'nothing typical this month')}</span></button>`}).join('')||'<p class="small" style="padding:14px">No places match. Try clearing a filter.</p>';
+  pinsDim(new Set(vis.map(p=>p.id)));
+}
+$('#list').addEventListener('click',e=>{const b=e.target.closest('.item');if(b)select(b.dataset.id,true)});
+
+/* ---------- detail ---------- */
+function select(id,center){state.sel=id;const p=byId[id];renderDetail(p);document.querySelectorAll('.item').forEach(x=>x.classList.toggle('sel',x.dataset.id===id));document.querySelectorAll('.pin').forEach(x=>x.classList.toggle('sel',x.dataset.id===id));lrefresh();
+  if(center&&p.ll)centerOn(p.ll);if(window.innerWidth<1100)$('#detail').scrollIntoView({behavior:'smooth',block:'start'})}
+function renderDetail(p){
+  const prods=[...p.items].sort((a,b)=>inSeason(b,curM)-inSeason(a,curM)).map(k=>`<span class="${inSeason(k,curM)?'in':''}" title="Typical: ${C[k].m.length===12?'year-round':C[k].m.map(m=>MON[m-1]).join(', ')}">${esc(C[k].n)}</span>`).join('');
+  const vendors=p.t==='market'?P.filter(v=>(v.sells||[]).includes(p.id)):[];
+  const at=(p.sells||[]).map(id=>byId[id]);
+  $('#detail').innerHTML=`
+   <div><span class="tag" style="background:${color(p.t)};color:#fff">${esc(typeName[p.t])}</span>${p.sponsored?'<span class="tag sp">Sponsored</span>':''}${p.approx?'<span class="tag warn">Approximate location</span>':''}${p.call?'<span class="tag warn">Call ahead</span>':''}</div>
+   <h2>${esc(p.n)}</h2>
+   <div class="small">${esc(p.addr||'Sells at markets only')} · ${esc(p.price||'')}</div>
+   <p>${esc(p.story)}</p>
+   ${p.practices.length?`<div>${p.practices.map(([t,v])=>`<span class="tag ${v?'v':''}">${v?'✓ ':''}${esc(t)}</span>`).join('')}</div>`:''}
+   <div class="sec"><h3>What they typically sell · highlighted = usually available in ${MON[curM-1]}</h3><div class="prod">${prods}</div></div>
+   <div class="sec"><h3>When</h3><div>${hoursText(p)}</div>${p.note?`<p class="small">${esc(p.note)}</p>`:''}</div>
+   <div class="sec"><h3>How to buy</h3><div>${esc((p.buy||[]).join(' · '))}</div></div>
+   ${at.length?`<div class="sec"><h3>Find them at</h3>${at.map(m=>`<div class="vend"><button data-go="${m.id}">${esc(m.n)}</button><div class="small">${hoursText(m)}</div></div>`).join('')}</div>`:''}
+   ${vendors.length?`<div class="sec"><h3>Vendors listed here (${vendors.length}). More vendors attend than are listed.</h3>${vendors.map(v=>`<div class="vend"><button data-go="${v.id}">${esc(v.n)}</button><div class="small">${esc(v.items.filter(k=>inSeason(k,curM)).map(k=>C[k].n).slice(0,6).join(', ')||'Off-season this month')}</div></div>`).join('')}</div>`:''}
+   <div class="actions">
+     ${p.addr?`<a class="btn pri" href="${gmaps(p.n+', '+p.addr)}" target="_blank" rel="noopener">Directions in Google Maps</a>`:''}
+     ${p.web?`<a class="btn" href="${esc(p.web)}" target="_blank" rel="noopener">Website</a>`:''}
+   </div>
+   ${p.ph?`<p>Phone: <a href="tel:${esc(p.ph.replace(/[^\d]/g,''))}">${esc(p.ph)}</a></p>`:''}
+   <div class="sec"><h3>Sources</h3>${p.src.map(u=>`<div class="small"><a href="${esc(u)}" target="_blank" rel="noopener">${esc(new URL(u).hostname.replace('www.',''))}</a></div>`).join('')}<p class="small">Gathered from public listings, Dec 2026. Is something wrong? Use the form on the About tab.</p></div>`;
+}
+$('#detail').addEventListener('click',e=>{const b=e.target.closest('[data-go]');if(b)select(b.dataset.go,true)});
+function renderIntro(){$('#detail').innerHTML=`<h2>Shop local in Maury County</h2><p>Tap a pin or a name to see what a place typically sells, when it's open, and how to buy.</p><div class="sec"><h3>Typically in season in ${MON[curM-1]}</h3><div class="prod">${Object.values(C).filter(c=>c.m.includes(curM)&&c.m.length<12).map(c=>`<span class="in">${esc(c.n)}</span>`).join('')||'<span>Mostly storage crops</span>'}<span>Meat, eggs & honey: year-round</span></div></div><div class="sec"><h3>Getting your weekly groceries?</h3><button class="btn red" id="goPlan">Plan a run →</button></div>`;$('#goPlan').onclick=()=>show('plan')}
+
+/* ---------- map (SVG, drawn to scale) ---------- */
+const lat0=35.61,K=1000/0.66,cosL=Math.cos(lat0*Math.PI/180),LON0=-87.42,LAT1=35.86;
+const proj=([la,lo])=>[(lo-LON0)*cosL*K,(LAT1-la)*K];
+// simplified, approximate county outline and features
+const COUNTY=[[35.79,-87.31],[35.80,-87.12],[35.815,-86.97],[35.78,-86.90],[35.72,-86.84],[35.62,-86.80],[35.52,-86.84],[35.43,-86.92],[35.405,-87.10],[35.42,-87.26],[35.47,-87.34],[35.56,-87.37],[35.66,-87.35],[35.73,-87.33]];
+const RIVER=[[35.58,-86.78],[35.595,-86.87],[35.585,-86.94],[35.60,-86.99],[35.62,-87.03],[35.635,-87.08],[35.66,-87.14],[35.69,-87.19],[35.70,-87.26],[35.72,-87.34],[35.74,-87.42]];
+const ROADS=[{n:'US-31',p:[[35.86,-86.89],[35.751,-86.930],[35.69,-86.99],[35.6151,-87.0353],[35.55,-87.045],[35.47,-87.0],[35.38,-86.98]]},
+ {n:'I-65',p:[[35.86,-86.82],[35.75,-86.84],[35.62,-86.83],[35.50,-86.85],[35.38,-86.86]]},
+ {n:'US-43',p:[[35.6151,-87.0353],[35.575,-87.12],[35.5342,-87.2069],[35.47,-87.29],[35.433,-87.31],[35.38,-87.33]]},
+ {n:'US-412',p:[[35.6151,-87.0353],[35.61,-87.17],[35.6034,-87.2958],[35.60,-87.42]]},
+ {n:'TN-7',p:[[35.6151,-87.0353],[35.68,-87.12],[35.7362,-87.1428],[35.80,-87.17]]}];
+const svg=$('#map');const W0=1000*cosL*0.66*1.0;let vb=null;const VB0=(()=>{const a=proj([35.84,-87.42]),b=proj([35.37,-86.76]);return[a[0],a[1],b[0]-a[0],b[1]-a[1]]})();
+const path=pts=>pts.map((p,i)=>(i?'L':'M')+proj(p).map(n=>n.toFixed(1)).join(' ')).join('')
+function drawMap(){
+  if(!vb)vb=[...VB0];
+  const sc=vb[2]/VB0[2];
+  const r=Math.max(4,9*sc);
+  svg.setAttribute('viewBox',vb.join(' '));
+  svg.setAttribute('preserveAspectRatio','xMidYMid meet');
+  const towns=Object.entries(TOWNS).map(([n,ll])=>{const[x,y]=proj(ll);return `<circle cx="${x}" cy="${y}" r="${3*sc}" style="fill:var(--ink)" opacity=".5"/><text x="${x+6*sc}" y="${y-6*sc}" font-size="${13*sc}" font-weight="700" opacity=".65" style="fill:var(--ink);paint-order:stroke;stroke:var(--land);stroke-width:${3*sc}px">${esc(n)}</text>`}).join('');
+  const pins=P.filter(p=>p.ll).sort((a,b)=>(a.t==='market')-(b.t==='market')).map(p=>{const[x,y]=proj(p.ll);return `<g class="pin ${state.sel===p.id?'sel':''}" data-id="${p.id}" tabindex="0" role="button" aria-label="${esc(p.n)}">${p.sponsored?`<circle cx="${x}" cy="${y}" r="${r*1.6}" style="fill:var(--wheat)" opacity=".8"/>`:''}<circle class="main" cx="${x}" cy="${y}" r="${p.t==='market'?r*1.25:r}" ${p.approx?`stroke-dasharray="${3*sc} ${2*sc}"`:''} style="fill:${color(p.t)};stroke-width:${(state.sel===p.id?4:2.5)*sc}px"/></g>`}).join('');
+  svg.innerHTML=`<rect x="-2000" y="-2000" width="6000" height="6000" style="fill:var(--land)" opacity=".55"/>
+   <path d="${path(COUNTY)}Z" style="fill:var(--land);stroke:var(--green);stroke-width:${2*sc}px;stroke-dasharray:${8*sc} ${5*sc}"/>
+   ${ROADS.map(rd=>`<path d="${path(rd.p)}" style="fill:none;stroke:light-dark(#c9b98f,#4b4632);stroke-width:${(rd.n==='I-65'?4:2.6)*sc}px;stroke-linecap:round;stroke-linejoin:round"/>`).join('')}
+   <path d="${path(RIVER)}" style="fill:none;stroke:var(--water);stroke-width:${5*sc}px;stroke-linecap:round;stroke-linejoin:round"/>
+   ${ROADS.map(rd=>{const[x,y]=proj(rd.p[rd.n==='US-412'?2:1]);return `<text x="${x+5*sc}" y="${y+16*sc}" font-size="${10*sc}" font-weight="600" style="fill:var(--mute)">${rd.n}</text>`}).join('')}
+   <text x="${proj([35.71,-87.28])[0]}" y="${proj([35.71,-87.28])[1]}" font-size="${11*sc}" font-style="italic" style="fill:light-dark(#3d78a8,#7fb3db)">Duck River</text>
+   <text x="${proj([35.83,-87.30])[0]}" y="${proj([35.83,-87.30])[1]}" font-size="${15*sc}" font-weight="800" opacity=".7" style="fill:var(--green)">MAURY COUNTY</text>
+   ${towns}${pins}`;
+  refreshDim();
+}
+let lastVis=null;function pinsDim(vis){lastVis=vis;refreshDim()}
+function refreshDim(){if(LM)return lrefresh();if(!lastVis)return;document.querySelectorAll('.pin').forEach(g=>{const p=byId[g.dataset.id];const on=lastVis.has(p.id)||(p.t==='market'&&P.some(v=>v.t==='vendor'&&lastVis.has(v.id)&&v.sells.includes(p.id)));g.classList.toggle('dim',!on)})}
+svg.addEventListener('click',e=>{const g=e.target.closest('.pin');if(g&&!moved)select(g.dataset.id,false)});
+svg.addEventListener('keydown',e=>{const g=e.target.closest('.pin');if(g&&(e.key==='Enter'||e.key===' ')){e.preventDefault();select(g.dataset.id,false)}});
+function zoom(f,cx,cy){if(cx==null){cx=vb[0]+vb[2]/2;cy=vb[1]+vb[3]/2}const nw=Math.min(VB0[2]*1.2,Math.max(VB0[2]/12,vb[2]*f));const k=nw/vb[2];vb=[cx-(cx-vb[0])*k,cy-(cy-vb[1])*k,vb[2]*k,vb[3]*k];drawMap()}
+function centerOn(ll){if(LM){LM.flyTo(ll,Math.max(LM.getZoom(),13),{duration:.6});return}const[x,y]=proj(ll);if(vb[2]>VB0[2]/2.5){vb[2]=VB0[2]/2.5;vb[3]=VB0[3]/2.5}vb[0]=x-vb[2]/2;vb[1]=y-vb[3]/2;drawMap()}
+$('#zin').onclick=()=>zoom(0.6);$('#zout').onclick=()=>zoom(1/0.6);$('#zreset').onclick=()=>{vb=[...VB0];drawMap()};
+function svgPt(e){const r=svg.getBoundingClientRect();const s=Math.max(vb[2]/r.width,vb[3]/r.height);const ox=(r.width*s-vb[2])/2,oy=(r.height*s-vb[3])/2;return[vb[0]-ox+(e.clientX-r.left)*s,vb[1]-oy+(e.clientY-r.top)*s,s]}
+svg.addEventListener('wheel',e=>{e.preventDefault();const[x,y]=svgPt(e);zoom(e.deltaY>0?1.2:1/1.2,x,y)},{passive:false});
+let drag=null,moved=false;const pts=new Map();
+svg.addEventListener('pointerdown',e=>{pts.set(e.pointerId,[e.clientX,e.clientY]);moved=false;if(pts.size===1){drag={x:e.clientX,y:e.clientY,vb:[...vb],s:svgPt(e)[2]}}else drag=null});
+svg.addEventListener('pointermove',e=>{if(!pts.has(e.pointerId))return;const prev=pts.get(e.pointerId);pts.set(e.pointerId,[e.clientX,e.clientY]);
+  if(pts.size===2){const[a,b]=[...pts.values()];const d1=Math.hypot(a[0]-b[0],a[1]-b[1]);const pa=pts.get([...pts.keys()].find(k=>k!==e.pointerId));const d0=Math.hypot(prev[0]-pa[0],prev[1]-pa[1]);if(d0>0){const[x,y]=svgPt({clientX:(a[0]+b[0])/2,clientY:(a[1]+b[1])/2});zoom(d0/d1,x,y)}moved=true;return}
+  if(!drag)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;if(Math.abs(dx)+Math.abs(dy)>4){moved=true;svg.classList.add('drag');if(!svg.hasPointerCapture(e.pointerId))svg.setPointerCapture(e.pointerId)}if(moved){vb[0]=drag.vb[0]-dx*drag.s;vb[1]=drag.vb[1]-dy*drag.s;svg.setAttribute('viewBox',vb.join(' '))}});
+const up=e=>{pts.delete(e.pointerId);if(drag&&moved)drawMap();drag=null;svg.classList.remove('drag');setTimeout(()=>moved=false,0)};
+svg.addEventListener('pointerup',up);svg.addEventListener('pointercancel',up);
+
+/* ---------- real map (Leaflet) when tiles can load; drawn map otherwise ---------- */
+const HEX={market:'#d4462b',farm:'#24513a',shop:'#2f6db5',vendor:'#24513a'};
+let LM=null;const MK={};
+function lstyle(p){const sel=state.sel===p.id,on=!lastVis||lastVis.has(p.id)||(p.t==='market'&&P.some(v=>v.t==='vendor'&&lastVis.has(v.id)&&v.sells.includes(p.id)));
+  return{radius:p.t==='market'?10:8,color:sel?'#111':'#fff',weight:sel?4:2.5,fillColor:HEX[p.t],fillOpacity:on?1:.2,opacity:on?1:.25,dashArray:p.approx?'4 3':null}}
+function lrefresh(){if(!LM)return;P.forEach(p=>{if(MK[p.id]){MK[p.id].setStyle(lstyle(p));if(state.sel===p.id)MK[p.id].bringToFront()}})}
+function startLeaflet(){
+  if(!window.L)return;
+  const dark=matchMedia('(prefers-color-scheme: dark)').matches&&document.documentElement.dataset.theme!=='light'||document.documentElement.dataset.theme==='dark';
+  const url=`https://{s}.basemaps.cartocdn.com/${dark?'dark_all':'rastertiles/voyager'}/{z}/{x}/{y}{r}.png`;
+  const probe=new Image();let done=false;
+  const fail=()=>{done=true};
+  probe.onerror=fail;setTimeout(()=>{if(!done)fail()},5000);
+  probe.onload=()=>{if(done)return;done=true;
+    $('#map').style.display='none';document.querySelector('.zoom').style.display='none';$('#lmap').hidden=false;
+    $('#mapnote').textContent='Pins marked with a dashed ring are approximate. Directions open in Google Maps.';
+    LM=L.map('lmap',{zoomControl:true,scrollWheelZoom:true}).setView([35.615,-87.05],10);
+    L.tileLayer(url,{maxZoom:19,subdomains:'abcd',attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>'}).addTo(LM);
+    P.filter(p=>p.ll).sort((a,b)=>(a.t==='market')-(b.t==='market')).forEach(p=>{
+      MK[p.id]=L.circleMarker(p.ll,lstyle(p)).addTo(LM).bindTooltip(p.n,{direction:'top',offset:[0,-8]}).on('click',()=>select(p.id,false))});
+    // official county outline (US Census via us-atlas)
+    fetch('https://cdn.jsdelivr.net/npm/us-atlas@3/counties-10m.json').then(r=>r.json()).then(us=>{
+      const geo=topojson.feature(us,us.objects.counties).features.find(f=>f.id==='47119');if(!geo)return;
+      const rings=geo.geometry.type==='Polygon'?[geo.geometry.coordinates[0]]:geo.geometry.coordinates.map(c=>c[0]);
+      const holes=rings.map(r=>r.map(([x,y])=>[y,x]));
+      L.polygon([[[-85,-180],[-85,180],[85,180],[85,-180]],...holes],{stroke:false,fillColor:dark?'#000':'#fff',fillOpacity:.45,interactive:false}).addTo(LM);
+      const outline=L.polygon(holes,{color:'#24513a',weight:3,dashArray:'8 6',fill:false,interactive:false}).addTo(LM);
+      LM.fitBounds(outline.getBounds(),{padding:[20,20]});
+      P.forEach(p=>MK[p.id]&&MK[p.id].bringToFront());
+    }).catch(()=>{});
+    lrefresh();
+  };
+  probe.src=url.replace('{s}','a').replace('{z}/{x}/{y}{r}','10/267/403');
+}
+
+/* ---------- planner ---------- */
+$('#pstart').innerHTML=Object.keys(TOWNS).map(t=>`<option>${esc(t)}</option>`).join('');
+const pad=n=>String(n).padStart(2,'0');const localISO=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+$('#pdate').value=localISO(dayDate(6));
+function parseDate(s){const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)}
+function matchItem(line){const l=line.toLowerCase().replace(/^[\s\-*•\d.]+/,'').replace(/\b\d+\s*(lbs?|oz|dozen|doz|x)\b/g,'').trim();if(!l)return null;
+  let best=null,bl=0;for(const[k,c]of Object.entries(C)){for(const a of[...c.a,c.n.toLowerCase()]){if(l.includes(a)&&a.length>bl){best=k;bl=a.length}}}return{raw:line.trim(),key:best}}
+function plan(){
+  const lines=$('#plist').value.split(/\n|,/).map(matchItem).filter(Boolean);
+  const date=parseDate($('#pdate').value||localISO(dayDate(6)));const month=date.getMonth()+1;
+  const start=TOWNS[$('#pstart').value],maxMi=+$('#pdist').value,hours=+$('#phours').value,budget=+$('#pbudget').value||0,appt=$('#pappt').checked;
+  const startMin=t2m($('#ptime').value||'08:00');
+  const notLocal=lines.filter(x=>!x.key),known=lines.filter(x=>x.key);
+  const offSeason=known.filter(x=>!inSeason(x.key,month));
+  const want=[...new Set(known.filter(x=>inSeason(x.key,month)).map(x=>x.key))];
+  // candidate places
+  const cands=P.filter(p=>p.ll&&p.t!=='vendor'&&miles(start,p.ll)<=maxMi).map(p=>{const w=windowsOn(p,date);const ok=w.length||(appt&&p.call);return ok?{p,w,items:want.filter(k=>p.items.includes(k)),d:miles(start,p.ll)}:null}).filter(c=>c&&c.items.length);
+  // greedy cover: most new items, lightly penalised by distance
+  const left=new Set(want),chosen=[];
+  while(left.size&&chosen.length<9){let best=null,bs=0;for(const c of cands){if(chosen.includes(c))continue;const n=c.items.filter(k=>left.has(k)).length;if(!n)continue;const s=n/(1+c.d/15)+(c.w.length?0.15:0);if(s>bs){bs=s;best=c}}if(!best)break;chosen.push(best);best.items.filter(k=>left.has(k)).forEach(k=>left.delete(k))}
+  // assign each item to its first stop that has it (in chosen order)
+  // order stops: try permutations (≤7) minimising distance + window penalties
+  const perm=a=>a.length<=1?[a]:a.flatMap((x,i)=>perm([...a.slice(0,i),...a.slice(i+1)]).map(r=>[x,...r]));
+  const evalOrder=ord=>{let t=startMin,pos=start,dist=0,pen=0,sched=[],leave=startMin;for(const c of ord){const mi=miles(pos,c.p.ll);dist+=mi;t+=driveMin(mi);let wait=0,late=false;if(c.w.length){const w=c.w.find(w=>t<t2m(w.c)-10)||c.w[0];if(t<t2m(w.o)){wait=t2m(w.o)-t;t=t2m(w.o);if(!sched.length){leave+=wait;wait=0}}if(t>t2m(w.c)-10){late=true;pen+=500}pen+=wait*0.5}sched.push({c,arr:t,wait,late});t+=c.p.t==='market'?30:15;pos=c.p.ll}const back=miles(pos,start);dist+=back;t+=driveMin(back);return{dist,pen,end:t,sched,leave,score:dist*2+pen}};
+  let bestO=null;const orders=chosen.length<=7?perm(chosen):[chosen];for(const o of orders){const r=evalOrder(o);if(!bestO||r.score<bestO.score)bestO=r}
+  const got=new Set();const stops=(bestO?bestO.sched:[]).map(s=>{const its=s.c.items.filter(k=>!got.has(k));its.forEach(k=>got.add(k));return{...s,its}}).filter(s=>s.its.length);
+  const missing=want.filter(k=>!got.has(k));
+  const totalMin=bestO&&stops.length?bestO.end-bestO.leave:0;const leaveNote=bestO&&bestO.leave>startMin+5?`<div class="gap">Your first stop opens later, so <b>leave around ${fmtT(Math.floor(bestO.leave/5)*5)}</b> instead of ${fmtT(startMin)}.</div>`:'';
+  const est=[...got].reduce((a,k)=>a+(C[k].p||0),0);
+  const origin=$('#paddr').value.trim()||($('#pstart').value+', TN');
+  const wp=stops.map(s=>s.c.p.addr&&!s.c.p.approx?s.c.p.n+', '+s.c.p.addr:s.c.p.ll.join(','));
+  const url=`https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(origin)}&destination=${encodeURIComponent(origin)}&travelmode=driving${wp.length?'&waypoints='+encodeURIComponent(wp.join('|')):''}`;
+  const overTime=totalMin>hours*60;
+  $('#pres').innerHTML=`
+   <div class="sum"><div><b>${stops.length}</b><span>stops</span></div><div><b>${got.size}/${lines.length}</b><span>items sourced locally</span></div><div><b>${totalMin?(totalMin/60).toFixed(1)+' h':'–'}</b><span>est. round trip incl. shopping</span></div><div><b>~$${est}</b><span>ballpark for 1 unit each${budget?` · budget $${budget}`:''}</span></div></div>
+   ${leaveNote}
+   ${overTime?`<div class="gap"><b>This runs longer than your ${hours} hours.</b> Try a shorter distance, or split meat into a monthly bulk run (many farms here sell freezer beef).</div>`:''}
+   ${budget&&est>budget?`<div class="gap"><b>The ballpark is above your budget.</b> Bulk meat and in-season produce are usually the best value locally.</div>`:''}
+   ${stops.length?`<a class="btn pri" style="display:inline-flex;align-items:center;justify-content:center;text-decoration:none;min-height:52px;font-size:17px" href="${esc(url)}" target="_blank" rel="noopener">Open full route in Google Maps →</a>`:''}
+   ${stops.map((s,i)=>{const p=s.c.p;return `<div class="stop"><div><div class="n">${i+1}</div></div><div><div style="display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline"><span class="t">${fmtT(s.arr)}</span><b style="font-size:17px">${esc(p.n)}</b><span class="small">${esc(p.town)} · ${Math.round(miles(i?stops[i-1].c.p.ll:start,p.ll)*1.35)} mi</span></div>
+     <div style="margin:6px 0" class="prod">${s.its.map(k=>`<span class="in">${esc(C[k].n)}</span>`).join('')}</div>
+     <div class="small">${s.c.w.length?'Open '+s.c.w.map(w=>fmtT(t2m(w.o))+'–'+fmtT(t2m(w.c))).join(', '):'Call ahead / by appointment'+(p.ph?': '+esc(p.ph):'')}${s.wait>5?` · arrives before opening, ${Math.round(s.wait)} min wait`:''}${s.late?' · <b style="color:var(--red)">may arrive near or after closing</b>':''}${p.approx?' · approximate location: confirm the address with them':''}</div>
+     <div class="small"><button class="btn" style="min-height:36px;margin-top:6px" data-see="${p.id}">See listing</button></div></div></div>`}).join('')}
+   ${(missing.length||notLocal.length||offSeason.length)?`<div class="gap"><b>Not covered by this run</b>
+     ${missing.length?`<p style="margin:6px 0">Sold locally, but not by a place open this day within ${maxMi} mi: ${missing.map(k=>esc(C[k].n)).join(', ')}. Try a different day, a longer distance, or turning on by-appointment farms.</p>`:''}
+     ${offSeason.length?`<p style="margin:6px 0">Out of season locally in ${MON[month-1]}: ${offSeason.map(x=>esc(x.raw)).join(', ')}.</p>`:''}
+     ${notLocal.length?`<p style="margin:6px 0">Not found from local producers: ${notLocal.map(x=>esc(x.raw)).join(', ')}.</p>`:''}
+     <p class="small" style="margin:6px 0 0">For these, a quick grocery stop on your way home is fine. The goal is to buy what you can locally, not everything.</p></div>`:''}
+   <p class="small">Times use an estimated 42 mph average with a road-distance factor. Prices are rough local ballparks, not vendor quotes. Availability is typical for the season, not guaranteed, so call ahead for meat cuts.</p>`;
+}
+$('#pform').addEventListener('submit',e=>{e.preventDefault();plan()});
+$('#pres').addEventListener('click',e=>{const b=e.target.closest('[data-see]');if(b){show('map');select(b.dataset.see,true)}});
+
+/* ---------- saved lists (this browser only) ---------- */
+const KEY='localtable.maury.lists.v1';
+const load=()=>{try{return JSON.parse(localStorage.getItem(KEY))||[]}catch(e){return[]}};
+const store=a=>{try{localStorage.setItem(KEY,JSON.stringify(a));return true}catch(e){return false}};
+let mem=load();
+$('#psave').addEventListener('click',()=>{const name=`List · ${new Date().toLocaleDateString(undefined,{month:'short',day:'numeric'})} · ${$('#plist').value.split('\n').filter(Boolean).length} items`;
+  mem.unshift({id:Date.now(),name,saved:new Date().toISOString(),list:$('#plist').value,start:$('#pstart').value,dist:$('#pdist').value,hours:$('#phours').value,budget:$('#pbudget').value,time:$('#ptime').value});
+  const ok=store(mem);$('#psavedmsg').textContent=ok?'Saved. Find it under the Saved tab.':'Saved for this session only (this browser blocks storage).'});
+function renderSaved(){const el=$('#savedlist');if(!mem.length){el.innerHTML='<div class="empty">No saved lists yet. Build a list on Plan a run and tap Save this list.</div>';return}
+  el.innerHTML=mem.map(s=>`<div class="stop" style="grid-template-columns:minmax(0,1fr) auto"><div><b>${esc(s.name)}</b><div class="small">From ${esc(s.start)} · ${esc(s.dist)} mi · $${esc(s.budget)}</div><div class="small" style="margin-top:4px">${esc(s.list.split('\n').filter(Boolean).join(', '))}</div></div><div style="display:flex;gap:6px;flex-wrap:wrap;align-items:start"><button class="btn pri" data-load="${s.id}">Plan this week</button><button class="btn" data-del="${s.id}">Delete</button></div></div>`).join('')}
+$('#savedlist').addEventListener('click',e=>{const l=e.target.closest('[data-load]'),d=e.target.closest('[data-del]');
+  if(l){const s=mem.find(x=>x.id==l.dataset.load);$('#plist').value=s.list;$('#pstart').value=s.start;$('#pdist').value=s.dist;$('#phours').value=s.hours;$('#pbudget').value=s.budget;$('#ptime').value=s.time||'08:00';$('#pdate').value=localISO(dayDate(6));show('plan');plan()}
+  if(d){mem=mem.filter(x=>x.id!=d.dataset.del);store(mem);renderSaved()}});
+
+/* ---------- about ---------- */
+$('#copyTmpl').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('#tmpl').textContent);$('#copied').textContent='Copied.'}catch(e){$('#copied').textContent='Select the text above and copy it.'}});
+
+$('#copyEmail').addEventListener('click',async()=>{try{await navigator.clipboard.writeText('charleseber@gmail.com');$('#copied').textContent='Email copied.'}catch(e){$('#copied').textContent='Email: charleseber@gmail.com'}});
+/* ---------- start ---------- */
+renderIntro();drawMap();refresh();startLeaflet();
+const h=location.hash.slice(1);if(['plan','saved','about'].includes(h))show(h);
+addEventListener('hashchange',()=>{const t=location.hash.slice(1);if(['map','plan','saved','about'].includes(t))show(t)});
+}
+</script>
+</body>
+</html>
